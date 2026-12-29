@@ -377,6 +377,11 @@
       s.src = FA_KOK + '/dist/face-api.js'; s.onload = tamam; s.onerror = hata;
       document.head.appendChild(s);
     }).then(function () {
+      // Ekran kartı hızlandırması (WebGL) yoksa düz işlemciyle çalış; ek dosya gerektirmez
+      var tf = faceapi.tf;
+      return tf.setBackend('webgl').then(function (oldu) { if (!oldu) return tf.setBackend('cpu'); },
+        function () { return tf.setBackend('cpu'); }).then(function () { return tf.ready(); });
+    }).then(function () {
       return Promise.all([
         faceapi.nets.tinyFaceDetector.loadFromUri(FA_KOK + '/model'),
         faceapi.nets.faceLandmark68TinyNet.loadFromUri(FA_KOK + '/model')]);
