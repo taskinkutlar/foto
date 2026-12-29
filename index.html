@@ -131,7 +131,7 @@
       <ul class="kurallar">
         <li><b>Arka fon beyaz olmalı.</b> Beyaz bir duvarın önünde dur.</li>
         <li>Yüzün tam karşıdan, net ve aydınlık görünmeli. Işık yüzüne önden gelsin.</li>
-        <li>Başını ekrandaki kılavuz çizgisinin içine yerleştir, omuzların görünsün.</li>
+        <li>Gözlerini GÖZLER, çeneni ÇENE çizgisine getir; yüzün ortadaki kesik çizgide olsun.</li>
         <li>Fotoğrafta yalnızca sen ol. Şapka, güneş gözlüğü, filtre ve efekt kullanma.</li>
       </ul>
       <p class="yardim">Fotoğrafın otomatik olarak <span id="olcuYazi"></span> ölçüsüne getirilip kaydedilir.</p>
@@ -146,7 +146,7 @@
   <!-- 3. KAMERA -->
   <section id="kamera" class="kart" hidden>
     <h2>Fotoğraf Çek</h2>
-    <p class="aciklama">Başını oval çizginin içine, omuzlarını alttaki çizgiye hizala. Arkanda beyaz duvar olsun.</p>
+    <p class="aciklama">Saçının üstünü üst çizgiye, gözlerini GÖZLER, çeneni ÇENE çizgisine getir; yüzün ortadaki kesik çizgide olsun. Arkanda beyaz duvar olsun.</p>
     <div class="cerceve buyuk">
       <video id="video" autoplay playsinline muted></video>
       <svg class="kilavuz" id="kilavuzKamera" aria-hidden="true"></svg>
@@ -158,7 +158,7 @@
   <!-- 4. HİZALA VE YÜKLE -->
   <section id="ayar" class="kart" hidden>
     <h2>Hizala ve Yükle</h2>
-    <p class="aciklama">Fotoğrafı parmağınla sürükle, alttaki çubukla yakınlaştır; başın oval çizgiyi doldursun.</p>
+    <p class="aciklama">Fotoğrafı parmağınla sürükle, alttaki çubukla yakınlaştır; saçının üstü üst çizgiye, gözlerin GÖZLER, çenen ÇENE çizgisine gelsin.</p>
     <div class="cerceve buyuk">
       <canvas id="onizleme"></canvas>
       <svg class="kilavuz" id="kilavuzAyar" aria-hidden="true"></svg>
@@ -254,12 +254,12 @@
     goster('ana');
   }
 
-  // ── Baş hizalama kılavuzu (oval baş, omuz çizgisi, orta çizgi) ──
+  // ── Baş hizalama kılavuzu (orta eksen, baş üstü, gözler ve çene çizgileri) ──
   function kilavuzCiz(svg) {
     var W = durum.olcu.en, H = durum.olcu.boy, NS = 'http://www.w3.org/2000/svg';
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    var ry = 0.26 * H, rx = Math.min(0.36 * W, ry * 0.76), cy = 0.42 * H, kal = Math.max(W, H) / 130;
+    var kal = Math.max(W, H) / 260, SARI = '#ffe500', GOLGE = 'rgba(20,24,31,.7)';
     function ekle(ad, oz, renk, kalinlik, kesik) {
       var e = document.createElementNS(NS, ad);
       for (var k in oz) e.setAttribute(k, oz[k]);
@@ -267,14 +267,33 @@
       if (kesik) e.setAttribute('stroke-dasharray', kesik);
       svg.appendChild(e);
     }
-    var omuz = 'M ' + 0.05 * W + ' ' + H + ' C ' + 0.05 * W + ' ' + 0.82 * H + ', ' + 0.30 * W + ' ' + 0.79 * H + ', ' +
-      0.5 * W + ' ' + 0.79 * H + ' C ' + 0.70 * W + ' ' + 0.79 * H + ', ' + 0.95 * W + ' ' + 0.82 * H + ', ' + 0.95 * W + ' ' + H;
-    var oval = { cx: W / 2, cy: cy, rx: rx, ry: ry };
-    ekle('ellipse', oval, 'rgba(20,24,31,.75)', kal * 2.2);
-    ekle('path', { d: omuz }, 'rgba(20,24,31,.75)', kal * 2.2);
-    ekle('ellipse', oval, '#ffe500', kal, kal * 4 + ' ' + kal * 2.5);
-    ekle('path', { d: omuz }, '#ffe500', kal, kal * 4 + ' ' + kal * 2.5);
-    ekle('line', { x1: W / 2, y1: cy - ry, x2: W / 2, y2: cy + ry }, 'rgba(255,229,0,.55)', kal * 0.6, kal * 1.5 + ' ' + kal * 3);
+    function cizgi(x1, y1, x2, y2, renk, kesik) {
+      var oz = { x1: x1 * W, y1: y1 * H, x2: x2 * W, y2: y2 * H };
+      ekle('line', oz, GOLGE, kal * 2.2, kesik);
+      ekle('line', oz, renk, kal, kesik);
+    }
+    function yazi(metin, y) {
+      var t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', 0.97 * W); t.setAttribute('y', y * H - kal * 2.2);
+      t.setAttribute('text-anchor', 'end'); t.setAttribute('font-size', H * 0.042);
+      t.setAttribute('font-weight', '700'); t.setAttribute('font-family', 'Arial, sans-serif');
+      t.setAttribute('fill', SARI); t.setAttribute('stroke', GOLGE); t.setAttribute('stroke-width', kal * 1.8);
+      t.setAttribute('paint-order', 'stroke'); t.textContent = metin;
+      svg.appendChild(t);
+    }
+    // Orta eksen (kesik), baş üstü, gözler ve çene çizgileri
+    cizgi(0.5, 0, 0.5, 1, '#ffffff', kal * 3 + ' ' + kal * 3);
+    cizgi(0.20, 0.12, 0.80, 0.12, SARI);
+    cizgi(0, 0.42, 1, 0.42, SARI);
+    cizgi(0.30, 0.78, 0.70, 0.78, SARI);
+    yazi('GÖZLER', 0.42);
+    yazi('ÇENE', 0.78);
+    // Köşe işaretleri
+    var k = 0.07 * W, p = kal * 1.5;
+    [[p, p, 1, 1], [W - p, p, -1, 1], [p, H - p, 1, -1], [W - p, H - p, -1, -1]].forEach(function (c) {
+      ekle('path', { d: 'M ' + (c[0] + c[2] * k) + ' ' + c[1] + ' L ' + c[0] + ' ' + c[1] + ' L ' + c[0] + ' ' + (c[1] + c[3] * k) },
+        '#ff5252', kal * 4);
+    });
   }
 
   // ── Kamera ──
