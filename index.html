@@ -81,6 +81,7 @@
   .cerceve canvas { touch-action: none; cursor: grab; }
   .cerceve .bos { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     text-align: center; color: var(--soluk); font-size: 13px; padding: 8px; }
+  button.ikincil.gecis[aria-pressed="true"], button.ikincil.gecis[aria-pressed="true"]:hover { background: var(--ana); color: #fff; }
   .kilavuz { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .kurallar { margin: 8px 0 10px; padding-left: 20px; }
   .kurallar li { margin-bottom: 6px; }
@@ -136,6 +137,8 @@
       </ul>
       <p class="yardim">Fotoğrafın otomatik olarak <span id="olcuYazi"></span> ölçüsüne getirilip kaydedilir.</p>
       <div id="anaUyari" class="uyari" role="alert" hidden></div>
+      <button id="otoBtn" type="button" class="ikincil gecis" aria-pressed="false">Otomatik yüz algılama: KAPALI</button>
+      <p class="yardim" id="otoAciklama">Kapalıyken kılavuz çizgileriyle kendin hizalarsın. Açarsan çizgiler kaybolur, yüzün otomatik bulunup hizalanır.</p>
       <button id="kameraBtn" type="button">Kamerayla çek</button>
       <button id="galeriBtn" type="button" class="ikincil">Galeriden fotoğraf seç</button>
       <input type="file" id="dosya" accept="image/*" hidden>
@@ -146,7 +149,7 @@
   <!-- 3. KAMERA -->
   <section id="kamera" class="kart" hidden>
     <h2>Fotoğraf Çek</h2>
-    <p class="aciklama">Saçının üstünü üst çizgiye, gözlerini GÖZLER, çeneni ÇENE çizgisine getir; yüzün ortadaki kesik çizgide olsun. Arkanda beyaz duvar olsun.</p>
+    <p class="aciklama" id="kameraAciklama"></p>
     <div class="cerceve buyuk">
       <video id="video" autoplay playsinline muted></video>
       <svg class="kilavuz" id="kilavuzKamera" aria-hidden="true"></svg>
@@ -158,13 +161,14 @@
   <!-- 4. HİZALA VE YÜKLE -->
   <section id="ayar" class="kart" hidden>
     <h2>Hizala ve Yükle</h2>
-    <p class="aciklama">Fotoğrafı parmağınla sürükle, alttaki çubukla yakınlaştır; saçının üstü üst çizgiye, gözlerin GÖZLER, çenen ÇENE çizgisine gelsin.</p>
+    <p class="aciklama" id="ayarAciklama"></p>
     <div class="cerceve buyuk">
       <canvas id="onizleme"></canvas>
       <svg class="kilavuz" id="kilavuzAyar" aria-hidden="true"></svg>
     </div>
     <label class="alan" for="yakin">Yakınlaştır</label>
     <input type="range" id="yakin" min="100" max="300" value="100">
+    <div id="otoBilgi" class="bilgi" role="status" hidden></div>
     <div id="fonDurum" class="bilgi" role="status" hidden></div>
     <div id="ayarUyari" class="uyari" role="alert" hidden></div>
     <button id="yukleBtn" type="button">Fotoğrafı yükle</button>
@@ -196,7 +200,8 @@
   var FON_ESIK = 0.8, FON_PARLAKLIK = 140, FON_RENK = 50;
 
   var durum = { token: null, olcu: { en: 133, boy: 171, kb: 150 }, akis: null,
-    kaynak: null, s: 1, sMin: 1, ox: 0, oy: 0, fonUygun: false, fonZaman: null, surukle: null };
+    kaynak: null, s: 1, sMin: 1, ox: 0, oy: 0, fonUygun: false, fonZaman: null, surukle: null,
+    oto: false, fa: null, otoTamam: false };
   function el(id) { return document.getElementById(id); }
   function uyar(id, mesaj) { var k = el(id); k.textContent = mesaj || ''; k.hidden = !mesaj; }
   function goster(ad) {
@@ -323,7 +328,8 @@
     if (!vw || !vh) return;
     // Ekranda görünen (çerçeveye kırpılmış) bölgeyi al; kayıt aynalanmadan yapılır
     var a = durum.olcu.en / durum.olcu.boy, sw, sh, sx, sy;
-    if (vw / vh > a) { sh = vh; sw = vh * a; sx = (vw - sw) / 2; sy = 0; }
+    if (durum.oto) { sw = vw; sh = vh; sx = 0; sy = 0; }   // otomatik hizalamaya pay bırak
+    else if (vw / vh > a) { sh = vh; sw = vh * a; sx = (vw - sw) / 2; sy = 0; }
     else { sw = vw; sh = vw / a; sx = 0; sy = (vh - sh) / 2; }
     var c = document.createElement('canvas');
     c.width = Math.round(sw); c.height = Math.round(sh);
@@ -360,6 +366,88 @@
     okuyucu.readAsDataURL(d);
   }
 
+
+  // ── Otomatik yüz algılama (yüz, öğrencinin kendi cihazında bulunur; fotoğraf başka yere gönderilmez) ──
+  var FA_KOK = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15';
+  var GOZ_Y = 0.45, CENE_Y = 0.75;   // otomatik hizalamada gözlerin ve çenenin yeri (saça pay bırakır)
+  function faYukle() {
+    if (durum.fa) return durum.fa;
+    durum.fa = new Promise(function (tamam, hata) {
+      var s = document.createElement('script');
+      s.src = FA_KOK + '/dist/face-api.js'; s.onload = tamam; s.onerror = hata;
+      document.head.appendChild(s);
+    }).then(function () {
+      return Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(FA_KOK + '/model'),
+        faceapi.nets.faceLandmark68TinyNet.loadFromUri(FA_KOK + '/model')]);
+    });
+    durum.fa.catch(function () { durum.fa = null; });
+    return durum.fa;
+  }
+  function metinleriYaz() {
+    var cizgili = !durum.oto;
+    el('otoBtn').setAttribute('aria-pressed', durum.oto ? 'true' : 'false');
+    el('otoBtn').textContent = 'Otomatik yüz algılama: ' + (durum.oto ? 'AÇIK' : 'KAPALI');
+    el('kilavuzKamera').style.display = cizgili ? '' : 'none';
+    el('kilavuzAyar').style.display = (cizgili || !durum.otoTamam) ? '' : 'none';
+    el('kameraAciklama').textContent = cizgili
+      ? 'Saçının üstünü üst çizgiye, gözlerini GÖZLER, çeneni ÇENE çizgisine getir; yüzün ortadaki kesik çizgide olsun. Arkanda beyaz duvar olsun.'
+      : 'Kameraya tam karşıdan bak; yüzün ve omuzların görünsün. Yüzün otomatik hizalanacak. Arkanda beyaz duvar olsun.';
+    el('ayarAciklama').textContent = (cizgili || !durum.otoTamam)
+      ? 'Fotoğrafı parmağınla sürükle, alttaki çubukla yakınlaştır; saçının üstü üst çizgiye, gözlerin GÖZLER, çenen ÇENE çizgisine gelsin.'
+      : 'Yüzün otomatik hizalandı. İstersen fotoğrafı sürükleyerek ve alttaki çubukla düzeltebilirsin.';
+  }
+  function otoDegistir() {
+    durum.oto = !durum.oto;
+    metinleriYaz();
+    uyar('anaUyari', '');
+    if (!durum.oto) { uyar('anaBilgi', ''); return; }
+    uyar('anaBilgi', 'Yüz algılama hazırlanıyor…');
+    faYukle().then(function () {
+      if (durum.oto) uyar('anaBilgi', 'Yüz algılama hazır. Fotoğrafını çek ya da seç; yüzün otomatik hizalanacak.');
+    }).catch(function () {
+      durum.oto = false; metinleriYaz(); uyar('anaBilgi', '');
+      uyar('anaUyari', 'Yüz algılama yüklenemedi. İnternetini kontrol et ya da kılavuz çizgileriyle devam et.');
+    });
+  }
+  function otoHizala() {
+    var kaynak = durum.kaynak, W = durum.olcu.en, H = durum.olcu.boy;
+    uyar('otoBilgi', 'Yüz aranıyor…');
+    faYukle().then(function () {
+      return faceapi.detectAllFaces(kaynak, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+        .withFaceLandmarks(true);
+    }).then(function (yuzler) {
+      if (durum.kaynak !== kaynak) return;          // bu arada başka fotoğraf seçildi
+      if (!yuzler || !yuzler.length) { otoOlmadi('Yüz algılanamadı. Kılavuz çizgileriyle kendin hizala ya da daha aydınlık, karşıdan bir fotoğraf dene.'); return; }
+      yuzler.sort(function (a, b) { return b.detection.box.area - a.detection.box.area; });
+      var n = yuzler[0].landmarks.positions, gx = 0, gy = 0, i;
+      for (i = 36; i <= 47; i++) { gx += n[i].x; gy += n[i].y; }
+      gx /= 12; gy /= 12;
+      var ceneY = n[8].y;
+      if (!(ceneY - gy > 4)) { otoOlmadi('Yüz tam algılanamadı. Kılavuz çizgileriyle kendin hizala.'); return; }
+      var s = (CENE_Y - GOZ_Y) * H / (ceneY - gy), uzak = s > durum.sMin * 3, yakin = s < durum.sMin;
+      s = Math.min(durum.sMin * 3, Math.max(durum.sMin, s));
+      durum.s = s;
+      durum.ox = W / 2 - gx * s;
+      durum.oy = GOZ_Y * H - gy * s;
+      el('yakin').value = Math.round(s / durum.sMin * 100);
+      durum.otoTamam = true;
+      metinleriYaz();
+      ciz();
+      uyar('otoBilgi', uzak ? 'Yüzün fotoğrafta küçük kalıyor; daha yakından çekersen daha net olur.'
+        : yakin ? 'Yüzün çerçeveye göre çok yakın; biraz daha uzaktan çekersen daha iyi oturur.'
+        : yuzler.length > 1 ? 'Yüz hizalandı. Birden fazla yüz algılandı; fotoğrafta yalnızca sen olmalısın.'
+        : 'Yüz algılandı ve hizalandı.');
+    }).catch(function () {
+      if (durum.kaynak === kaynak) otoOlmadi('Yüz algılama çalışmadı. Kılavuz çizgileriyle kendin hizala.');
+    });
+  }
+  function otoOlmadi(mesaj) {
+    durum.otoTamam = false;
+    metinleriYaz();
+    uyar('otoBilgi', mesaj);
+  }
+
   // ── Hizalama (sürükle / yakınlaştır) ──
   function ayarAc(kaynak, tamOturuyor) {
     var W = durum.olcu.en, H = durum.olcu.boy;
@@ -372,9 +460,12 @@
     var k = Math.max(1, Math.ceil(480 / W));
     var cv = el('onizleme');
     cv.width = W * k; cv.height = H * k;
-    uyar('ayarUyari', '');
+    uyar('ayarUyari', ''); uyar('otoBilgi', '');
+    durum.otoTamam = false;
+    metinleriYaz();
     goster('ayar');
     ciz();
+    if (durum.oto) otoHizala();
   }
   function sinirla() {
     var W = durum.olcu.en, H = durum.olcu.boy;
@@ -483,6 +574,8 @@
   el('girisBtn').addEventListener('click', girisYap);
   el('son4').addEventListener('keydown', function (e) { if (e.key === 'Enter') girisYap(); });
   el('kameraBtn').addEventListener('click', kameraAc);
+  el('otoBtn').addEventListener('click', otoDegistir);
+  metinleriYaz();
   el('dosyaKamera').addEventListener('change', dosyaSecildi);
   el('galeriBtn').addEventListener('click', function () { el('dosya').click(); });
   el('dosya').addEventListener('change', dosyaSecildi);
